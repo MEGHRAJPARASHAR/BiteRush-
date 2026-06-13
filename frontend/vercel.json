@@ -2,11 +2,11 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://biterush-backend.onrender.com/api/:path*"
+      "destination": "https://biterush-production-3db3.up.railway.app/api/:path*"
     },
     {
       "source": "/socket.io/:path*",
-      "destination": "https://biterush-backend.onrender.com/socket.io/:path*"
+      "destination": "https://biterush-production-3db3.up.railway.app/socket.io/:path*"
     }
   ]
 }
