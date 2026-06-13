@@ -7,6 +7,10 @@
     {
       "source": "/socket.io/:path*",
       "destination": "https://biterush-production-3db3.up.railway.app/socket.io/:path*"
+    },
+    {
+      "source": "/((?!api|socket.io).*)",
+      "destination": "/index.html"
     }
   ]
 }
