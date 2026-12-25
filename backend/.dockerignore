@@ -1,0 +1,13 @@
+node_modules
+npm-debug.log*
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+check_cart.js
+check_orders.js
+seed.js
+Dockerfile
+.dockerignore
+README.md

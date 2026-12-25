@@ -55,12 +55,12 @@ app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(cookieParser());
 app.use(passport.initialize());
-app.use(generalLimiter);
-
-// Health check
+// Health check (placed before rate limiter so Docker/uptime probes never get throttled)
 app.get("/", (req, res) => {
   res.json({ message: "BiteRush API is running!", timestamp: new Date().toISOString() });
 });
+
+app.use(generalLimiter);
 
 // API Routes
 app.use("/api/auth", authRoutes);
