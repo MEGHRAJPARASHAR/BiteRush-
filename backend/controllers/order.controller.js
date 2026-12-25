@@ -19,16 +19,28 @@ const createOrder = async (req, res) => {
       return res.status(400).json({ message: "Your cart is empty" });
     }
 
+    // Validate items still exist (avoid null crash if an item was deleted after adding to cart)
+    const missingItem = cart.items.find((ci) => !ci.item);
+    if (missingItem) {
+      return res.status(400).json({
+        message: "One or more items in your cart are no longer available. Please update your cart.",
+      });
+    }
+
     // Build item snapshots
     const orderItems = cart.items.map((ci) => ({
       item: ci.item._id,
       name: ci.item.name,
       price: ci.item.price,
-      quantity: ci.quantity,
+      quantity: Math.max(1, Number(ci.quantity) || 1),
       image: ci.item.image,
     }));
 
-    const totalPrice = orderItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    const DELIVERY_FEE = 30;
+    const TAX_RATE = 0.05;
+    const subtotal = orderItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    const tax = Math.round(subtotal * TAX_RATE);
+    const totalPrice = subtotal + DELIVERY_FEE + tax;
 
     const order = await Order.create({
       user: req.user._id,

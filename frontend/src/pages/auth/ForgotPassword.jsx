@@ -14,6 +14,7 @@ const ForgotPassword = () => {
   const [step, setStep] = useState("email");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
+  const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -35,7 +36,8 @@ const ForgotPassword = () => {
     e.preventDefault();
     setLoading(true);
     try {
-      await api.post("/auth/verify-otp", { email, otp });
+      const res = await api.post("/auth/verify-otp", { email, otp });
+      setResetToken(res.data?.data?.resetToken || "");
       toast.success("OTP verified!");
       setStep("reset");
     } catch (err) {
@@ -49,8 +51,9 @@ const ForgotPassword = () => {
     e.preventDefault();
     setLoading(true);
     try {
-      await api.post("/auth/reset-password", { email, newPassword });
+      await api.post("/auth/reset-password", { email, newPassword, resetToken });
       toast.success("Password reset successfully!");
+      setResetToken("");
       setStep("done");
     } catch (err) {
       toast.error(err.message);

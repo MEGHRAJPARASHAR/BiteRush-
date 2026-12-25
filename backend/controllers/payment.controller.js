@@ -1,6 +1,7 @@
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
 const Order = require("../models/order.model");
+const Cart = require("../models/cart.model");
 
 const razorpay = new Razorpay({
   key_id: process.env.RAZORPAY_KEY_ID,
@@ -25,13 +26,16 @@ const createRazorpayOrder = async (req, res) => {
       return res.status(400).json({ message: "Order is already paid" });
     }
 
+    if (order.status === "cancelled") {
+      return res.status(400).json({ message: "Cannot pay for a cancelled order" });
+    }
+
     const razorpayOrder = await razorpay.orders.create({
       amount: Math.round(order.totalPrice * 100), // Convert ₹ to paise
       currency: "INR",
       receipt: `receipt_${order._id}`,
     });
 
-    // Save razorpay order ID for later verification
     order.razorpayOrderId = razorpayOrder.id;
     await order.save();
 
@@ -46,7 +50,8 @@ const createRazorpayOrder = async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("createRazorpayOrder error:", error);
+    res.status(500).json({ message: "Failed to create payment order" });
   }
 };
 
@@ -60,37 +65,50 @@ const verifyPayment = async (req, res) => {
       return res.status(400).json({ message: "All payment details are required" });
     }
 
-    // HMAC-SHA256 verification
-    const body = razorpay_order_id + "|" + razorpay_payment_id;
+    const order = await Order.findById(orderId);
+    if (!order) return res.status(404).json({ message: "Order not found" });
+
+    if (order.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: "Forbidden" });
+    }
+
+    if (order.isPaid) {
+      return res.status(400).json({ message: "Order is already paid" });
+    }
+
+    if (!order.razorpayOrderId || order.razorpayOrderId !== razorpay_order_id) {
+      return res.status(400).json({ message: "Payment order mismatch" });
+    }
+
+    // Constant-time HMAC-SHA256 verification
+    const body = `${razorpay_order_id}|${razorpay_payment_id}`;
     const expectedSignature = crypto
       .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
       .update(body)
       .digest("hex");
 
-    if (expectedSignature !== razorpay_signature) {
+    const sigBuf = Buffer.from(String(razorpay_signature), "hex");
+    const expectedBuf = Buffer.from(expectedSignature, "hex");
+    const isValid =
+      sigBuf.length > 0 &&
+      sigBuf.length === expectedBuf.length &&
+      crypto.timingSafeEqual(sigBuf, expectedBuf);
+
+    if (!isValid) {
       return res.status(400).json({ message: "Payment verification failed. Invalid signature." });
     }
 
-    // Mark order as paid
-    const order = await Order.findByIdAndUpdate(
-      orderId,
-      {
-        isPaid: true,
-        paymentId: razorpay_payment_id,
-        status: "confirmed",
-      },
-      { new: true }
-    );
+    order.isPaid = true;
+    order.paymentId = razorpay_payment_id;
+    order.status = "confirmed";
+    await order.save();
 
-    if (!order) return res.status(404).json({ message: "Order not found" });
-
-    // Clear cart on successful payment
-    const Cart = require("../models/cart.model");
     await Cart.findOneAndDelete({ user: req.user._id });
 
     res.status(200).json({ message: "Payment verified. Order confirmed!", data: order });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("verifyPayment error:", error);
+    res.status(500).json({ message: "Failed to verify payment" });
   }
 };
 

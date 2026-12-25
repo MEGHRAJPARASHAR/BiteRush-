@@ -1,6 +1,7 @@
-//my dns is creating problem, so using google dns
-const dns = require("dns");
-dns.setServers(['8.8.8.8', '8.8.4.4']);
+if (process.env.FORCE_GOOGLE_DNS === "true") {
+  const dns = require("dns");
+  dns.setServers(["8.8.8.8", "8.8.4.4"]);
+}
 require("dotenv").config();
 const express = require("express");
 const http = require("http");
@@ -24,28 +25,41 @@ const reviewRoutes = require("./routes/review.routes");
 const app = express();
 const httpServer = http.createServer(app);
 
+// Needed behind reverse proxies (Railway/Render/Vercel) for rate-limiting & secure cookies
+app.set("trust proxy", 1);
+
 // Initialize Socket.IO
 initSocket(httpServer);
 
 // Connect to MongoDB
 connectDB();
 
-// Middlewares
+// Normalize CORS origins (supports comma-separated list, strips trailing slashes)
+const allowedOrigins = String(process.env.FRONTEND_URL || "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/$/, ""))
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ""))) {
+        return callback(null, true);
+      }
+      return callback(new Error("Not allowed by CORS"));
+    },
     credentials: true,
   })
 );
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(cookieParser());
 app.use(passport.initialize());
 app.use(generalLimiter);
 
 // Health check
 app.get("/", (req, res) => {
-  res.json({ message: "🍔 BiteRush API is running!", timestamp: new Date().toISOString() });
+  res.json({ message: "BiteRush API is running!", timestamp: new Date().toISOString() });
 });
 
 // API Routes
@@ -63,13 +77,17 @@ app.use((req, res) => {
   res.status(404).json({ message: `Route ${req.method} ${req.originalUrl} not found` });
 });
 
-// Global error handler
-app.use((err, req, res, next) => {
-  console.error("❌ Error:", err.stack);
-  res.status(err.status || 500).json({ message: err.message || "Internal server error" });
+// Global error handler — avoid leaking internal stack/messages in production
+app.use((err, req, res, _next) => {
+  console.error("Error:", err.stack || err.message);
+  const status = err.status || 500;
+  const isProd = process.env.NODE_ENV === "production";
+  res.status(status).json({
+    message: isProd && status >= 500 ? "Internal server error" : err.message || "Internal server error",
+  });
 });
 
 const PORT = process.env.PORT || 3000;
 httpServer.listen(PORT, () => {
-  console.log(`🚀 BiteRush server running on http://localhost:${PORT}`);
+  console.log(`BiteRush server running on port ${PORT}`);
 });

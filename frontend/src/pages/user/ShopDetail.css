@@ -48,9 +48,16 @@
   color: #fff;
 }
 .closed-pill {
-  @extend .meta-pill;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(239,68,68,0.6);
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  color: #fff;
   background: rgba(239,68,68,0.4);
-  border-color: rgba(239,68,68,0.6);
 }
 
 .shop-content { padding: 28px 0 120px; }

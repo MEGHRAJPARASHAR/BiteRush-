@@ -1,32 +1,94 @@
 const { Server } = require("socket.io");
+const jwt = require("jsonwebtoken");
+const Order = require("../models/order.model");
+const Shop = require("../models/shop.model");
 
 let io;
 
+const parseCookies = (cookieHeader = "") => {
+  const result = {};
+  cookieHeader.split(";").forEach((part) => {
+    const idx = part.indexOf("=");
+    if (idx === -1) return;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) result[key] = decodeURIComponent(val);
+  });
+  return result;
+};
+
+const getAllowedOrigins = () => {
+  return String(process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((o) => o.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+};
+
 const initSocket = (httpServer) => {
+  const origins = getAllowedOrigins();
+
   io = new Server(httpServer, {
     cors: {
-      origin: process.env.FRONTEND_URL,
+      origin: origins.length > 0 ? origins : false,
       credentials: true,
     },
   });
 
-  io.on("connection", (socket) => {
-    console.log(`🔌 Socket connected: ${socket.id}`);
+  // Authenticate every socket connection via httpOnly JWT cookie
+  io.use((socket, next) => {
+    try {
+      const cookies = parseCookies(socket.handshake.headers?.cookie);
+      const token = cookies.token;
+      if (!token) return next(new Error("Unauthorized"));
 
-    // Customer joins a room for their order
-    socket.on("join:order", (orderId) => {
-      socket.join(`order:${orderId}`);
-      console.log(`👤 Socket ${socket.id} joined order room: ${orderId}`);
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      socket.userId = decoded.id;
+      next();
+    } catch {
+      next(new Error("Unauthorized"));
+    }
+  });
+
+  io.on("connection", (socket) => {
+    console.log(`Socket connected: ${socket.id}`);
+
+    // Customer, delivery partner, or shop owner joins an authorized order room
+    socket.on("join:order", async (orderId) => {
+      try {
+        if (!orderId || typeof orderId !== "string") return;
+        const order = await Order.findById(orderId).populate("shop", "owner");
+        if (!order) return;
+
+        const uid = String(socket.userId);
+        const isCustomer = order.user?.toString() === uid;
+        const isDelivery = order.deliveryBoy?.toString() === uid;
+        const isOwner = order.shop?.owner?.toString() === uid;
+
+        if (isCustomer || isDelivery || isOwner) {
+          socket.join(`order:${orderId}`);
+        }
+      } catch (err) {
+        console.error("join:order error:", err.message);
+      }
     });
 
-    // Owner joins a room for their shop
-    socket.on("join:shop", (shopId) => {
-      socket.join(`shop:${shopId}`);
-      console.log(`🏪 Socket ${socket.id} joined shop room: ${shopId}`);
+    // Only the shop's owner can join its real-time order room
+    socket.on("join:shop", async (shopId) => {
+      try {
+        if (!shopId || typeof shopId !== "string") return;
+        const shop = await Shop.findById(shopId).select("owner");
+        if (!shop) return;
+
+        if (shop.owner?.toString() === String(socket.userId)) {
+          socket.join(`shop:${shopId}`);
+        }
+      } catch (err) {
+        console.error("join:shop error:", err.message);
+      }
     });
 
     socket.on("disconnect", () => {
-      console.log(`🔌 Socket disconnected: ${socket.id}`);
+      console.log(`Socket disconnected: ${socket.id}`);
     });
   });
 

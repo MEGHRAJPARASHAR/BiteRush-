@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Navigate } from "react-router-dom";
 import { createOrder } from "../../features/order/orderSlice";
 import { clearCartLocal } from "../../features/cart/cartSlice";
 import api from "../../api/axios";
@@ -21,10 +21,16 @@ const Checkout = () => {
   const [paying, setPaying] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [step, setStep] = useState("address"); // address | paying | done
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
   if (!cart || !cart.items?.length) {
-    navigate("/cart");
-    return null;
+    return <Navigate to="/cart" replace />;
   }
 
   const subtotal = cart.items.reduce((s, ci) => s + (ci.item?.price || 0) * ci.quantity, 0);
@@ -53,6 +59,14 @@ const Checkout = () => {
       const payRes = await api.post("/payment/create-razorpay-order", { orderId: order._id });
       const { razorpayOrderId, amount, currency, keyId } = payRes.data.data;
 
+      if (typeof window.Razorpay !== "function") {
+        toast.error("Payment gateway failed to load. Please refresh and try again.");
+        setPaying(false);
+        setSubmitting(false);
+        setStep("address");
+        return;
+      }
+
       // 3. Open Razorpay modal
       const options = {
         key: keyId,
@@ -70,10 +84,10 @@ const Checkout = () => {
               orderId: order._id,
             });
             dispatch(clearCartLocal());
-            toast.success("🎉 Payment successful! Order placed.");
+            toast.success("Payment successful! Order placed.");
             setStep("done");
             setSubmitting(false);
-            setTimeout(() => navigate(`/orders/${order._id}`), 1500);
+            redirectTimerRef.current = setTimeout(() => navigate(`/orders/${order._id}`), 1500);
           } catch {
             toast.error("Payment verification failed. Contact support.");
             setSubmitting(false);

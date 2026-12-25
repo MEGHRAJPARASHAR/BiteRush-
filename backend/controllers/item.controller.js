@@ -68,8 +68,18 @@ const updateItem = async (req, res) => {
       return res.status(403).json({ message: "Forbidden: You don't own this item" });
     }
 
-    const updateFields = { ...req.body };
-    if (req.body.price) updateFields.price = Number(req.body.price);
+    const allowed = ["name", "description", "category", "foodType", "isAvailable"];
+    const updateFields = {};
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) updateFields[key] = req.body[key];
+    }
+    if (req.body.price !== undefined) {
+      const parsedPrice = Number(req.body.price);
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        return res.status(400).json({ message: "Valid non-negative price is required" });
+      }
+      updateFields.price = parsedPrice;
+    }
     if (req.file?.path) updateFields.image = req.file.path;
 
     const updated = await Item.findByIdAndUpdate(req.params.id, updateFields, {

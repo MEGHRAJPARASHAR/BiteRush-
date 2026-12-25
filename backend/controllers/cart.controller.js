@@ -23,6 +23,11 @@ const addToCart = async (req, res) => {
   try {
     const { itemId, quantity = 1 } = req.body;
 
+    const qty = Number(quantity);
+    if (!itemId || !Number.isInteger(qty) || qty < 1 || qty > 50) {
+      return res.status(400).json({ message: "Valid itemId and quantity (1-50) are required" });
+    }
+
     const item = await Item.findById(itemId).populate("shop");
     if (!item) return res.status(404).json({ message: "Item not found" });
     if (!item.isAvailable) return res.status(400).json({ message: "Item is currently unavailable" });
@@ -34,7 +39,7 @@ const addToCart = async (req, res) => {
       cart = await Cart.create({
         user: req.user._id,
         shop: item.shop._id,
-        items: [{ item: item._id, quantity }],
+        items: [{ item: item._id, quantity: qty }],
       });
     } else {
       // Check same-shop rule
@@ -47,9 +52,9 @@ const addToCart = async (req, res) => {
 
       const existingItem = cart.items.find((i) => i.item.toString() === itemId);
       if (existingItem) {
-        existingItem.quantity += quantity;
+        existingItem.quantity = Math.min(50, existingItem.quantity + qty);
       } else {
-        cart.items.push({ item: item._id, quantity });
+        cart.items.push({ item: item._id, quantity: qty });
         if (!cart.shop) cart.shop = item.shop._id;
       }
       await cart.save();
@@ -79,11 +84,16 @@ const updateCartItem = async (req, res) => {
     const itemIndex = cart.items.findIndex((i) => i.item.toString() === itemId);
     if (itemIndex === -1) return res.status(404).json({ message: "Item not in cart" });
 
-    if (quantity <= 0) {
+    const qty = Number(quantity);
+    if (!Number.isInteger(qty) || qty > 50) {
+      return res.status(400).json({ message: "Quantity must be an integer up to 50" });
+    }
+
+    if (qty <= 0) {
       cart.items.splice(itemIndex, 1);
       if (cart.items.length === 0) cart.shop = undefined;
     } else {
-      cart.items[itemIndex].quantity = quantity;
+      cart.items[itemIndex].quantity = qty;
     }
 
     await cart.save();

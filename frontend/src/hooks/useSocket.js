@@ -1,25 +1,24 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
 
 let socketInstance = null;
 
 export const useSocket = () => {
-  const socketRef = useRef(null);
+  const [socket, setSocket] = useState(socketInstance);
 
   useEffect(() => {
     if (!socketInstance) {
-      socketInstance = io(import.meta.env.VITE_API_URL || "http://localhost:3000", {
+      const target =
+        import.meta.env.VITE_API_URL ||
+        (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000");
+      socketInstance = io(target, {
         withCredentials: true,
       });
     }
-    socketRef.current = socketInstance;
-
-    return () => {
-      // Don't disconnect on component unmount — keep a singleton
-    };
+    setSocket(socketInstance);
   }, []);
 
-  return socketRef.current;
+  return socket;
 };
 
 export const getSocket = () => socketInstance;

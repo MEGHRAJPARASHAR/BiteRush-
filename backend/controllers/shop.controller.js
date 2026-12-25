@@ -1,6 +1,19 @@
 const Shop = require("../models/shop.model");
 const Item = require("../models/item.model");
 
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const parseCuisineTypes = (raw) => {
+  if (Array.isArray(raw)) return raw.map(String);
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return raw.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+};
+
 // @desc  Get all shops (public)
 // @route GET /api/shop
 const getAllShops = async (req, res) => {
@@ -8,10 +21,10 @@ const getAllShops = async (req, res) => {
     const { search, city, state, cuisine } = req.query;
     const filter = {};
 
-    if (search) filter.name = { $regex: search, $options: "i" };
-    if (city) filter.city = { $regex: city, $options: "i" };
-    if (state) filter.state = { $regex: state, $options: "i" };
-    if (cuisine) filter.cuisineTypes = { $in: [cuisine] };
+    if (search) filter.name = { $regex: escapeRegex(search), $options: "i" };
+    if (city) filter.city = { $regex: escapeRegex(city), $options: "i" };
+    if (state) filter.state = { $regex: escapeRegex(state), $options: "i" };
+    if (cuisine) filter.cuisineTypes = { $in: [String(cuisine)] };
 
     const shops = await Shop.find(filter)
       .populate("owner", "fullName email avatar")
@@ -57,7 +70,7 @@ const createShop = async (req, res) => {
       city,
       state,
       address,
-      cuisineTypes: cuisineTypes ? JSON.parse(cuisineTypes) : [],
+      cuisineTypes: parseCuisineTypes(cuisineTypes),
       deliveryTime: deliveryTime || 30,
       minOrderAmount: minOrderAmount || 0,
       owner: req.user._id,
@@ -81,8 +94,23 @@ const updateShop = async (req, res) => {
       return res.status(403).json({ message: "Forbidden: You don't own this shop" });
     }
 
-    const updateFields = { ...req.body };
-    if (req.body.cuisineTypes) updateFields.cuisineTypes = JSON.parse(req.body.cuisineTypes);
+    const allowed = [
+      "name",
+      "description",
+      "city",
+      "state",
+      "address",
+      "deliveryTime",
+      "minOrderAmount",
+      "isOpen",
+    ];
+    const updateFields = {};
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) updateFields[key] = req.body[key];
+    }
+    if (req.body.cuisineTypes !== undefined) {
+      updateFields.cuisineTypes = parseCuisineTypes(req.body.cuisineTypes);
+    }
     if (req.file?.path) updateFields.image = req.file.path;
 
     const updated = await Shop.findByIdAndUpdate(req.params.id, updateFields, {
